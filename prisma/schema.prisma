@@ -48,9 +48,10 @@ model User {
   favorites    String? // CLIENT: JSON array of saved places [{name,x,y}]
   createdAt    DateTime @default(now())
 
-  driverSlot DriverSlot?
-  sessions   Session[]
-  trips      Trip[]
+  driverSlot        DriverSlot?
+  sessions          Session[]
+  trips             Trip[]
+  pushSubscriptions PushSubscription[]
 }
 
 // One seat (0..fleetSize-1) in a company's simulated fleet. A row only
@@ -112,4 +113,20 @@ model Session {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   expiresAt DateTime
+}
+
+// One browser/phone that agreed to receive push notifications (Web Push) for a login — today: a driver's job
+// offers while the app is closed or in the background. `endpoint` is unique per device, so signing a different
+// driver in on the same phone simply re-binds the row (see server/routes/push.js); a dead endpoint (the push
+// service answers 404/410) is deleted the next time we try to use it.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

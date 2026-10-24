@@ -63,3 +63,11 @@ simulation:
   shows up in English. Never store translated text in shared state.
 - Which languages a screen offers depends on the role (`setContext` in
   `main.js`): Serbian is client-only, the driver role is always English.
+
+# Events the engine emits for the server
+
+`server/world.js` listens to two bus events that `engine.js` emits (they only fire where the mutations run — the server):
+- `offer` `{driverId, bookingId, pickup, dropoff, etaMin, expiresAt}` when a job is offered -> push notification.
+- `driver-msg` `{driverId, text}` (it used to be a bare string that reached *every* driver) -> the target driver's sockets + push.
+A driver also carries `gpsStale` (set by `E.gpsLost`, cleared by `E.gpsBack`): `candidates()` skips such a driver and
+`moveDrivers()` doesn't move them. Keep those two guards if you touch either function.

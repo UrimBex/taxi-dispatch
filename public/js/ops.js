@@ -46,7 +46,7 @@
     // not a real driver, and nobody can ever sign in to move one, so there's nothing for ops to dispatch here.
     return '<div class="list">' + st().drivers.filter(d => d.human).map(d => {
       const b = E.bk(d.bookingId || d.offerBookingId);
-      return `<div class="row ${O.sel && O.sel.id === d.id ? 'sel' : ''}" data-drv="${d.id}"><span class="dot" style="background:${d.online ? MV.STATUS_COL[d.status] : MV.STATUS_COL.offline}"></span><div class="main"><b>${d.id}</b> ${U.esc(d.name)}${d.human ? ' <em>' + tr('op.driverapp') + '</em>' : ''}<small>${I.veh(d.vehicle)} · ★${d.rating} · ${tr('op.trips', { n: d.trips })} · ${U.money(d.earnings)}${b ? ' · ' + b.id : ''}</small></div><span class="chip ds-${d.online ? d.status : 'offline'}">${d.online ? dst(d.status) : tr('ds.offline')}</span></div>`;
+      return `<div class="row ${O.sel && O.sel.id === d.id ? 'sel' : ''}" data-drv="${d.id}"><span class="dot" style="background:${d.online ? MV.STATUS_COL[d.status] : MV.STATUS_COL.offline}"></span><div class="main"><b>${d.id}</b> ${U.esc(d.name)}${d.human ? ' <em>' + tr('op.driverapp') + '</em>' : ''}<small>${I.veh(d.vehicle)} · ★${d.rating} · ${tr('op.trips', { n: d.trips })} · ${U.money(d.earnings)}${b ? ' · ' + b.id : ''}${d.gpsStale ? ' · ⚠ ' + tr('op.gpslost') : ''}</small></div><span class="chip ds-${d.online ? d.status : 'offline'}">${d.online ? dst(d.status) : tr('ds.offline')}</span></div>`;
     }).join('') + '</div>';
   }
   function logHTML() { return '<div class="list logl">' + st().log.slice(0, 80).map(l => `<div class="lg ${l.kind}"><b>${U.clock(l.t)}</b> ${U.esc(I.tx(l.text))}</div>`).join('') + '</div>'; }
@@ -126,12 +126,12 @@
     if (d) {
       const b2 = E.bk(d.bookingId || d.offerBookingId);
       return `<div class="dt-h"><b>${d.id} ${U.esc(d.name)}</b><span class="chip ds-${d.online ? d.status : 'offline'}">${d.online ? dst(d.status) : tr('ds.offline')}</span><button class="x" data-act="close">✕</button></div>
-        <div class="dt-g"><span>${tr('op.vehicleL')}</span><b>${d.model} · ${I.veh(d.vehicle)} · ${d.plate}</b><span>${tr('op.stats')}</span><b>★${d.rating} · ${tr('op.trips', { n: d.trips })} · ${U.money(d.earnings)}</b><span>${tr('op.location')}</span><b>${U.esc(I.place(C.label(C.snap(d.pos))))} ${d.gpsTracked ? '· <span class="chip on" style="font-size:10px">' + tr('op.livegps') + '</span>' : ''}</b><span>${tr('op.job')}</span><b>${b2 ? b2.id + ' ' + U.esc(I.place(b2.pickup.label)) + ' → ' + U.esc(I.place(b2.dropoff.label)) : tr('op.none')}</b></div>
+        <div class="dt-g"><span>${tr('op.vehicleL')}</span><b>${d.model} · ${I.veh(d.vehicle)} · ${d.plate}</b><span>${tr('op.stats')}</span><b>★${d.rating} · ${tr('op.trips', { n: d.trips })} · ${U.money(d.earnings)}</b><span>${tr('op.location')}</span><b>${U.esc(I.place(C.label(C.snap(d.pos))))} ${d.gpsStale ? '· <span class="chip st-cancelled" style="font-size:10px">⚠ ' + tr('op.gpslostLong') + '</span>' : d.gpsTracked ? '· <span class="chip on" style="font-size:10px">' + tr('op.livegps') + '</span>' : ''}</b><span>${tr('op.job')}</span><b>${b2 ? b2.id + ' ' + U.esc(I.place(b2.pickup.label)) + ' → ' + U.esc(I.place(b2.dropoff.label)) : tr('op.none')}</b></div>
         <div class="dt-a">${d.online ? `<button class="btn sm primary" data-act="calldrv">${tr('op.voipcall')}</button>` : ''}${b2 ? `<button class="btn sm" data-bk="${b2.id}">${tr('op.open', { id: b2.id })}</button>` : ''}</div>`;
     }
     return '';
   }
-  function detailKey() { const b = selBooking(), d = selDriver(); return b ? [b.id, b.status, b.driverId, b.pay.state, b.offer && b.offer.driverId].join('|') : d ? [d.id, d.online, d.status, d.bookingId].join('|') : ''; }
+  function detailKey() { const b = selBooking(), d = selDriver(); return b ? [b.id, b.status, b.driverId, b.pay.state, b.offer && b.offer.driverId].join('|') : d ? [d.id, d.online, d.status, d.bookingId, d.gpsStale].join('|') : ''; }
   function detail() {
     const el = U.$('#ops-detail', root), k = detailKey();
     if (k !== O.dkey) { O.dkey = k; el.style.display = k ? '' : 'none'; el.innerHTML = detailHTML(); }

@@ -91,7 +91,7 @@ const DRIVER_ACTIONS = {
     const d = ctx.driver; if (!d) return;
     d.online = !!a.online;
     if (!d.online && d.bookingId) ctx.E.driverCancel(d, 'Went offline');
-    if (!d.online) { d.status = 'available'; d.path = d.path.slice(0, 1); d.gpsTracked = false; } // stop trusting a GPS fix from before they went offline
+    if (!d.online) { d.status = 'available'; d.path = d.path.slice(0, 1); d.gpsTracked = false; d.gpsAt = null; ctx.E.gpsBack(d, true); } // stop trusting a GPS fix from before they went offline (and clear any "location lost" state)
     ctx.E.log(`${d.id} ${d.online ? 'went online' : 'went offline'}`);
     ctx.emitChange();
   },
@@ -116,6 +116,7 @@ const DRIVER_ACTIONS = {
     // core. Keep the raw fix too, so the map can show the driver where they really are (see map.js's driverLL).
     d.gpsLat = lat; d.gpsLng = lng;
     d.gpsTracked = true; d.gpsAt = Date.now(); d.gpsAccuracyKm = +hit.distKm.toFixed(3);
+    ctx.E.gpsBack(d); // a fix after a silence: location is back (no-op if it never went stale)
 
     const b = ctx.E.bk(d.bookingId);
     if (b && (b.status === 'enroute' || b.status === 'ontrip')) {
@@ -195,7 +196,7 @@ function attach(server, { onUpgradeAuth }) {
     // case) never share a cookie jar, so this never fires for them.
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'hello', role: user.role.toLowerCase(), name: user.name, phone: user.phone, driverId: ctx.driver ? ctx.driver.id : null }));
     const onSms = m => { if (user.role === 'CLIENT' && m.to === user.phone) safeSend({ type: 'sms', to: m.to, text: m.text }); };
-    const onMsg = text => { if (user.role === 'DRIVER' && ctx.driver) safeSend({ type: 'driver-msg', text }); };
+    const onMsg = m => { if (user.role === 'DRIVER' && ctx.driver && ctx.driver.id === m.driverId) safeSend({ type: 'driver-msg', text: m.text }); }; // only to the driver it is for
     // Carries fare/payment directly rather than making the client re-look-up the booking from its own mirrored
     // state: that snapshot is only refreshed a few times a second, so right after this fires it can still be one
     // tick stale (fare not set yet) — this message is already the freshest read there is.

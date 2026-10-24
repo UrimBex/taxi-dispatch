@@ -12,6 +12,7 @@
     "db:push": "prisma db push && node prisma/seed.js",
     "db:seed": "node prisma/seed.js",
     "user:set-password": "node scripts/set-password.js",
+    "push:keys": "web-push generate-vapid-keys",
     "db:studio": "prisma studio",
     "service:install": "node scripts/install-service.js",
     "service:uninstall": "node scripts/uninstall-service.js",
@@ -26,6 +27,7 @@
     "bcryptjs": "^3.0.3",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
+    "web-push": "^3.6.7",
     "ws": "^8.18.0"
   },
   "devDependencies": {

@@ -14,8 +14,10 @@ const { COOKIE_NAME, loadSession } = require('./lib/session');
 const { parseCookies } = require('./lib/cookies');
 const { startBackupSchedule, getBackupHealth } = require('./lib/backup');
 const sms = require('./lib/sms');
+const push = require('./lib/push');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
+const pushRoutes = require('./routes/push');
 const ws = require('./ws');
 
 const app = express();
@@ -56,6 +58,7 @@ app.use(async (req, res, next) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/push', pushRoutes);
 
 // The dispatch mobile numbers riders can dial (DISPATCH_PHONES in .env, comma-separated). Public on purpose —
 // they're printed on the "Call dispatch" screen — and each is sanity-checked so a typo in .env can't turn into a
@@ -119,6 +122,7 @@ function warnAboutMockSms() {
 async function main() {
   sms.assertConfigured(); // throws with a clear message if a real provider is chosen but not fully set up
   warnAboutMockSms();
+  push.init();
   await prisma.$connect();
   await warnAboutDefaultPasswords().catch(err => console.error('[startup] default-password check failed:', err));
   startBackupSchedule();

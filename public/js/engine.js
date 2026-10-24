@@ -34,7 +34,7 @@
   function candidates(b) {
     const st = S().settings, out = [];
     for (const d of S().drivers) {
-      if (!d.online || d.status !== 'available' || (b.declinedBy || []).includes(d.id) || !canServe(d, b)) continue;
+      if (!d.online || d.status !== 'available' || d.gpsStale || (b.declinedBy || []).includes(d.id) || !canServe(d, b)) continue;
       const i = etaTo(d, b.pickup);
       if (i.etaMin > st.maxEtaMin) continue;
       const score = st.wETA * i.etaMin + st.wTraffic * i.avgDensity * 10 + st.wRating * (5 - d.rating) * 4;
@@ -81,6 +81,7 @@
     b.offer = { driverId: d.id, expiresAt: t + S().settings.offerSec * 1000, etaMin: c.etaMin, km: c.km };
     b.status = 'offered'; d.status = 'offered'; d.offerBookingId = b.id;
     stamp(b, `Offered to ${d.name} (${d.id}), ${c.etaMin.toFixed(1)} min away`); bus.emit('change');
+    bus.emit('offer', { driverId: d.id, bookingId: b.id, pickup: b.pickup.label, dropoff: b.dropoff.label, etaMin: c.etaMin, expiresAt: b.offer.expiresAt }); // server/world.js turns this into a push notification
   }
   function acceptOffer(d) {
     const b = bk(d.offerBookingId); if (!b || b.status !== 'offered') return;
@@ -127,7 +128,7 @@
   function cancelBooking(id, by) {
     const b = bk(id); if (!b || ['completed', 'cancelled'].includes(b.status)) return;
     const d = drv(b.driverId) || (b.offer && drv(b.offer.driverId));
-    if (d) { const wasHuman = d.human; releaseDriver(d); if (wasHuman) bus.emit('driver-msg', `${b.id} was cancelled by ${by}.`); }
+    if (d) { const wasHuman = d.human; releaseDriver(d); if (wasHuman) bus.emit('driver-msg', { driverId: d.id, text: `${b.id} was cancelled by ${by}.` }); }
     b.status = 'cancelled'; b.offer = null; stamp(b, 'Cancelled by ' + by); log(`${b.id} cancelled by ${by}`);
     S().alerts.forEach(a => { if (a.bookingId === id && !a.resolved) a.resolved = true; });
     bus.emit('change');
@@ -146,13 +147,13 @@
     if (!b || !d || !d.online || ['ontrip', 'completed', 'cancelled'].includes(b.status)) return false;
     if (!['available', 'offered'].includes(d.status)) return false;
     const prev = drv(b.driverId) || (b.offer && drv(b.offer.driverId));
-    if (prev && prev !== d) { releaseDriver(prev); if (prev.human) bus.emit('driver-msg', `${b.id} was reassigned to another driver.`); }
+    if (prev && prev !== d) { releaseDriver(prev); if (prev.human) bus.emit('driver-msg', { driverId: prev.id, text: `${b.id} was reassigned to another driver.` }); }
     if (d.status === 'offered') { const ob = bk(d.offerBookingId); if (ob && ob !== b) { ob.offer = null; ob.status = 'pending'; } }
     b.offer = null; b.driverId = d.id; b.status = 'enroute'; b.forced = true; b.acceptedSim = S().simSec;
     d.status = 'enroute'; d.bookingId = b.id; d.offerBookingId = null; d.path = planPath(d, b.pickup); d.atTarget = false;
     stamp(b, `Manually assigned to ${d.name} by ${by || 'ops'}`); log(`${b.id} manually assigned to ${d.id} by ${by || 'ops'}`, 'ops');
     S().alerts.forEach(a => { if (a.bookingId === bid && !a.resolved && a.type !== 'sos') a.resolved = true; });
-    if (d.human) bus.emit('driver-msg', `Ops assigned you ${b.id}. Head to pickup.`);
+    if (d.human) bus.emit('driver-msg', { driverId: d.id, text: `Ops assigned you ${b.id}. Head to pickup.` });
     if (b.phone) sms(b.phone, `Taxi Ardi: ${d.name} (${d.model}, ${d.plate}) is on the way.`);
     bus.emit('change'); return true;
   }
@@ -160,6 +161,23 @@
   function sos(d) {
     const b = bk(d.bookingId); if (b) { b.sos = true; stamp(b, '🆘 SOS from driver'); }
     raise('sos', 'crit', `🆘 EMERGENCY: ${d.name} (${d.id}) pressed SOS near ${C.label(C.snap(d.pos))}${b ? ' during ' + b.id : ''}`, { bookingId: b && b.id, driverId: d.id });
+  }
+  /* A driver whose phone was reporting a real location and then went quiet (screen locked, app backgrounded, signal or
+     permission lost). Their last fix is no longer trustworthy and nothing real is moving them, so: freeze the car where
+     it was last seen (no invented route), stop offering them new jobs, and tell ops. Reverses itself the moment a fix
+     arrives again (server/ws.js updateLocation -> gpsBack). `quiet` = they went offline, so say nothing about it. */
+  function gpsLost(d) {
+    if (d.gpsStale) return;
+    d.gpsStale = true; d.gpsTracked = false; d.gpsLostAt = now();
+    raise('gps', 'med', `📍 Location lost: ${d.name} (${d.id}) — no new offers until it's back.`, { driverId: d.id, bookingId: d.bookingId || d.offerBookingId || undefined });
+    bus.emit('change');
+  }
+  function gpsBack(d, quiet) {
+    if (!d.gpsStale) return;
+    d.gpsStale = false; d.gpsLostAt = null;
+    S().alerts.forEach(a => { if (a.type === 'gps' && a.driverId === d.id && !a.resolved) a.resolved = true; });
+    if (!quiet) log(`📍 ${d.id} ${d.name} location is back`);
+    bus.emit('alert'); bus.emit('change');
   }
   function ackAlert(id, resolve) { const a = S().alerts.find(x => x.id === id); if (a) { a.ack = true; if (resolve) a.resolved = true; bus.emit('alert'); } }
 
@@ -185,7 +203,7 @@
   /* ---------- simulation ---------- */
   function moveDrivers(dtSim) {
     for (const d of S().drivers) {
-      if (!d.online || d.gpsTracked) continue; // GPS-tracked vehicles get their position from real location updates instead — see server/ws.js's updateLocation action
+      if (!d.online || d.gpsTracked || d.gpsStale) continue; // GPS-tracked vehicles get their position from real location updates instead — see server/ws.js's updateLocation action; a stale one stays put (gpsLost)
       if (d.path.length) {
         let km = C.speedKmh(d.pos.x, d.pos.y) * d.speedMul / 3600 * dtSim; // real km to travel this tick
         while (km > 0 && d.path.length) {
@@ -232,5 +250,5 @@
   function addJam() { const z = C.addJam(); log(`🚧 Major incident: heavy congestion building near ${C.label({ x: z.zx * 200 + 100, y: z.zy * 200 + 100 })}`, 'warn'); }
   function reset() { RO.state = RO.newState(); bus.emit('reset'); bus.emit('change'); log('Dispatch state reset'); }
 
-  RO.E = { S, drv, bk, log, sms, raise, candidates, canServe, estimate, driverEta, assignable, createBooking, acceptOffer, declineOffer, arrived, startTrip, completeTrip, retryPayment, cancelBooking, driverCancel, assign, dispatchNow, sos, ackAlert, newCall, queueCall, answerCall, endCall, voipStart, voipAnswer, voipEnd, tick, addJam, reset };
+  RO.E = { S, drv, bk, log, sms, raise, candidates, canServe, estimate, driverEta, assignable, createBooking, acceptOffer, declineOffer, arrived, startTrip, completeTrip, retryPayment, cancelBooking, driverCancel, assign, dispatchNow, sos, ackAlert, gpsLost, gpsBack, newCall, queueCall, answerCall, endCall, voipStart, voipAnswer, voipEnd, tick, addJam, reset };
 })(window.RO);

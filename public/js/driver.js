@@ -7,16 +7,15 @@
   const root = U.$('#drv'), st = () => RO.state;
   const me = () => RO.session && RO.session.driverId ? E.drv(RO.session.driverId) : null;
   const dv = { key: '', map: null, summary: null, cancelOpen: false };
-  const gps = { watchId: null, status: 'off', lastSentAt: 0 }; // status: off | requesting | denied | unavailable | outside | active
+  const gps = { watchId: null, status: 'off', lastSentAt: 0, offUntil: 0 }; // status: off | requesting | denied | unavailable | outside | active
+  let pushState = 'unknown'; // job-alert state for this phone — see public/js/push.js
+  const refreshPush = () => RO.push.status().then(s => { pushState = s; const d = me(); if (d) update(d); }).catch(() => { });
 
   /* Real location tracking: on while online, off while offline — see server/ws.js's updateLocation action and
      AGENTS.md. Throttled independently of how often the browser's own watchPosition fires (varies a lot by
      device); the server itself also treats a fix as authoritative only while it keeps arriving (see world.js's
      staleness fallback), so a dropped connection/permission just quietly reverts to simulated movement. */
-  function startGPS() {
-    if (gps.watchId != null) return;
-    if (!navigator.geolocation) { gps.status = 'unavailable'; return refresh(); }
-    gps.status = 'requesting'; refresh();
+  function watch() {
     gps.watchId = navigator.geolocation.watchPosition(
       pos => {
         const t = Date.now(); if (t - gps.lastSentAt < 6000) return;
@@ -30,11 +29,23 @@
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
   }
-  function stopGPS() { if (gps.watchId != null) { navigator.geolocation.clearWatch(gps.watchId); gps.watchId = null; } gps.status = 'off'; }
+  function startGPS() {
+    if (gps.watchId != null) return;
+    RO.awake.hold(); // keep the screen on while online — a locked phone stops reporting its location (public/js/awake.js)
+    if (!navigator.geolocation) { gps.status = 'unavailable'; return refresh(); }
+    gps.status = 'requesting';
+    watch(); // register the watch BEFORE refresh(): refresh() restarts tracking whenever it finds none running
+    refresh();
+  }
+  function stopGPS() {
+    if (gps.watchId != null) { navigator.geolocation.clearWatch(gps.watchId); gps.watchId = null; }
+    gps.status = 'off'; gps.offUntil = Date.now() + 3000; RO.awake.release();
+  }
   RO.driverGPS = { stop: stopGPS }; // called from main.js on sign-out, so a watch never keeps running under a different session
 
   function gpsBadge(d) {
     if (!d.online) return '';
+    if (d.gpsStale) return '<span class="gps-badge warn" title="Location lost — keep the app open with the screen on">📍 Lost</span>'; // set by the server when fixes stop arriving (engine.js gpsLost)
     // The most recent update attempt (gps.status) takes priority over d.gpsTracked — the server keeps trusting
     // the last GOOD fix for actual positioning for a while (see world.js's staleness fallback, ~30s), which is
     // the right call for the car's position on the map, but the driver should find out about a problem with
@@ -44,6 +55,17 @@
     const label = { requesting: '📍 …', denied: '📍 Off', outside: '📍 Outside area', unavailable: '📍 N/A', off: '🧭 Simulated', active: '📍 …' }[gps.status];
     const title = { requesting: 'Waiting for location permission…', denied: 'Location permission denied — using simulated movement for this demo', outside: "Your phone's real location is outside the mapped service area — using simulated movement for this demo", unavailable: 'Location not available on this device/browser — using simulated movement', off: 'Simulated movement (no real GPS)', active: 'Waiting for a location fix…' }[gps.status];
     return `<span class="gps-badge${problem && gps.status !== 'requesting' ? ' warn' : ''}" title="${U.esc(title)}">${label}</span>`;
+  }
+
+  // Things the driver should act on, shown above whatever else is on screen.
+  function notices(d) {
+    let h = '';
+    if (d.online && d.gpsStale) h += '<div class="d-note bad"><span>📍 <b>Location lost.</b> Keep this app open with the screen on. You will not get new trip requests until it is back.</span><button class="btn sm" data-act="gpsretry">Retry</button></div>';
+    if (d.online && !RO.awake.supported) h += '<div class="d-note info"><span>This browser cannot keep the screen awake — keep the app open and in front while you drive.</span></div>';
+    if (pushState === 'off') h += '<div class="d-note"><span>🔔 Get trip requests even when the app is closed.</span><button class="btn sm primary" data-act="pushon">Turn on alerts</button></div>';
+    else if (pushState === 'blocked') h += '<div class="d-note info"><span>🔕 Alerts are blocked. Allow notifications for this app in your phone settings to get trip requests when it is closed.</span></div>';
+    else if (pushState === 'needs-install') h += '<div class="d-note"><span>🔔 To get trip requests when the app is closed, add it to your Home Screen first.</span><button class="btn sm" data-act="installhelp">How?</button></div>';
+    return h;
   }
 
   function viewKey(d) {
@@ -99,13 +121,13 @@
         <div class="row4"><button class="btn sm" data-act="callrider">📞 Rider</button><button class="btn sm" data-act="callops">🎧 Ops</button><button class="btn sm" data-act="cancelopen">✖ Cancel</button><button class="btn sm sos" data-act="sos">🆘 SOS</button></div>
         ${dv.cancelOpen ? `<div class="cancel-box"><b>Why are you cancelling?</b>${['Vehicle problem', 'Rider not at pickup', 'Personal emergency'].map(r => `<button class="btn sm" data-reason="${r}">${r}</button>`).join('')}<button class="btn sm ghost" data-act="cancelclose">Keep the job</button></div>` : ''}</div>`;
     }
-    root.innerHTML = `<div class="d-wrap">${head(d)}<div class="d-main">${body}</div></div><div id="d-ovl"></div>`;
+    root.innerHTML = `<div class="d-wrap">${head(d)}<div id="d-notices"></div><div class="d-main">${body}</div></div><div id="d-ovl"></div>`;
     const m = U.$('#d-map', root); if (m) dv.map = new MV(m, { labels: false, zoom: false, slot: 'drv' });
     update(d);
   }
 
   function update(d) {
-    if (d) U.setHTML(U.$('#gps-badge', root), gpsBadge(d)); // kept live independent of which sub-view is showing — see startGPS/stopGPS
+    if (d) { U.setHTML(U.$('#gps-badge', root), gpsBadge(d)); U.setHTML(U.$('#d-notices', root), notices(d)); } // kept live independent of which sub-view is showing — see startGPS/stopGPS
     const s = st(); if (!d || (!dv.map && !U.$('#d-ring', root))) return;
     if (dv.key === 'idle') {
       const waiting = s.bookings.filter(b => b.status === 'pending').length, mine = d;
@@ -165,6 +187,9 @@
   root.addEventListener('click', async e => {
     const t = e.target.closest('button,input'); if (!t) return; const a = t.dataset.act, d = me(); if (!d) return;
     if (t.dataset.reason) { dv.cancelOpen = false; await E.driverCancel(d, t.dataset.reason); return; }
+    if (a === 'pushon') { RO.push.enable().then(refreshPush, refreshPush); return; } // must start inside this tap (browsers require a gesture)
+    if (a === 'installhelp') return alert(RO.i18n.t('pwa.iosHelp'));
+    if (a === 'gpsretry') { stopGPS(); gps.offUntil = 0; startGPS(); return; }
     if (a === 'online') { t.checked ? startGPS() : stopGPS(); return E.setOnline(t.checked); }
     if (a === 'goon') { startGPS(); return E.setOnline(true); }
     if (a === 'accept') return E.acceptOffer();
@@ -194,6 +219,11 @@
     if (!root.offsetParent) return;
     if (!hasState) { root.innerHTML = '<div class="d-wrap"><div class="d-main"><div class="d-sum"><div class="spin"></div><small class="mut">Connecting…</small></div></div></div>'; dv.key = ''; return; }
     const d = me();
+    // Page reloaded (or reopened) while the server still has this driver online: pick location tracking back up. And
+    // the reverse, in case the server took them offline. gps.offUntil stops a switch-off from being undone in the
+    // moment before the server confirms it.
+    if (d && d.online && gps.watchId == null && navigator.geolocation && Date.now() > gps.offUntil) startGPS();
+    else if (d && !d.online && gps.watchId != null) stopGPS();
     if (viewKey(d) !== dv.key) render(d); else update(d);
     voipView();
   }
@@ -201,6 +231,15 @@
   bus.on('change', refresh); bus.on('voip', refresh);
   bus.on('completed', m => { const d = me(); if (d && m.driverId === d.id) { dv.summary = { bid: m.bid, fare: m.fare, payment: m.payment }; refresh(); } });
   bus.on('driver-msg', t => { toast('📣 ' + U.esc(t)); setTimeout(() => { if (!st().voip) toast(''); }, 5000); });
-  bus.on('devshow', id => { if (id === 'driver') { dv.key = ''; refresh(); } });
+  bus.on('devshow', id => { if (id === 'driver') { dv.key = ''; refresh(); refreshPush(); } });
+  bus.on('push', refreshPush);
+  // Back in front of the driver (unlocked, switched back from another app): browsers often stop delivering location
+  // fixes while a page is hidden, so start a fresh watch, and drop notification banners — they're looking at the live state.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    RO.push.closeNotifications();
+    if (gps.watchId != null && navigator.geolocation) { navigator.geolocation.clearWatch(gps.watchId); gps.watchId = null; watch(); }
+    refreshPush();
+  });
   refresh();
 })(window.RO);

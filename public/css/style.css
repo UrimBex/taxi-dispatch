@@ -177,3 +177,7 @@ body.offline .clock:after{content:var(--reconnect," ⚠ reconnecting…");color:
 body:not([data-role]) .sim>.lang-sw{display:none!important}
 /* "Install app" button (public/js/main.js decides when it is eligible; only riders and drivers ever see it) */
 body:not([data-role=client]):not([data-role=driver]) #install{display:none!important}
+/* driver app: things to act on (location lost, turn on alerts, …) */
+#d-notices:empty{display:none}
+.d-note{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 10px 0;padding:8px 10px;border-radius:10px;background:#92400e;color:#fff;font-size:12.5px;line-height:1.35}
+.d-note.bad{background:#991b1b}.d-note.info{background:#1e3a5f}.d-note .btn{flex:none;white-space:nowrap}

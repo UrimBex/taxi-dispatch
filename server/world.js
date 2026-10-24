@@ -18,6 +18,9 @@ const path = require('path');
 const vm = require('vm');
 const { prisma } = require('./lib/db');
 const { decryptField, encryptField } = require('./lib/crypto');
+const push = require('./lib/push');
+
+const GPS_STALE_MS = 30000; // a driver's phone that has sent no fix for this long is treated as having lost its location
 
 const PUBLIC_JS = path.join(__dirname, '..', 'public', 'js');
 const SOURCE_FILES = ['roads.js', 'city.js', 'store.js', 'engine.js'];
@@ -68,7 +71,10 @@ class World {
       this.loadAccounts().catch(err => console.error('[world] re-applying fleet/accounts after reset failed:', err));
     });
     this.RO.bus.on('sms', m => this.smsListeners.forEach(fn => fn(m)));
-    this.RO.bus.on('driver-msg', text => this.msgListeners.forEach(fn => fn(text)));
+    // { driverId, text }: delivered to that driver's open sockets (ws.js) and, if they have the app closed or in the
+    // background, as a push notification. An offer additionally pings the phone the moment it is made.
+    this.RO.bus.on('driver-msg', m => { this.msgListeners.forEach(fn => fn(m)); this._pushToDriver(m.driverId, { kind: 'msg', tag: 'msg', title: 'Taxi Ardi', body: m.text }, 120); });
+    this.RO.bus.on('offer', o => this._pushToDriver(o.driverId, { kind: 'offer', tag: 'offer', title: 'New trip request', body: `${o.pickup} → ${o.dropoff} · ${Math.max(1, Math.round(o.etaMin))} min to pickup` }, Math.max(5, Math.round((o.expiresAt - Date.now()) / 1000))));
     this.RO.bus.on('completed', ({ driverId, bid }) => {
       this._archiveTrip(bid).catch(err => console.error('[world] archive trip failed:', err));
       this.completedListeners.forEach(fn => fn({ driverId, bid }));
@@ -79,14 +85,20 @@ class World {
       const t = Date.now(), dt = Math.min(1, (t - last) / 1000);
       last = t;
       this.E.tick(dt);
-      // A GPS-tracked vehicle whose phone has gone quiet for a while (screen locked, tab backgrounded, signal
-      // lost, permission revoked mid-shift) resumes simulated movement from wherever it last really was, rather
-      // than sitting frozen on the map indefinitely — checked every few seconds, not every tick.
+      // A vehicle whose phone was sending real location fixes and then went quiet (screen locked, app backgrounded,
+      // signal or permission lost) is marked "location lost": frozen where it was last seen, skipped for new offers,
+      // and ops is alerted (engine.js gpsLost). It recovers by itself when fixes resume. Checked every few seconds.
       if (t - lastGpsCheck > 5000) {
         lastGpsCheck = t;
-        for (const d of this.state.drivers) if (d.gpsTracked && t - d.gpsAt > 30000) { d.gpsTracked = false; this.RO.bus.emit('change'); }
+        for (const d of this.state.drivers) if (d.online && d.gpsAt && !d.gpsStale && t - d.gpsAt > GPS_STALE_MS) this.E.gpsLost(d);
       }
     }, 200);
+  }
+
+  /** Push notification to whoever is signed in as this driver (no-op if they have no subscribed device). */
+  _pushToDriver(driverId, payload, ttl) {
+    const d = this.state.drivers.find(x => x.id === driverId);
+    if (d && d.human && d.userId) push.notifyUser(d.userId, payload, { ttl }).catch(() => { });
   }
 
   _scheduleBroadcast() {

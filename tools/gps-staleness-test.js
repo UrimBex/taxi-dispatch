@@ -20,7 +20,7 @@ async function main() {
   r = await jsonFetch('/api/admin/companies', {}, superCookie);
   const company = r.body[0];
   r = await jsonFetch(`/api/admin/companies/${company.id}/fleet`, {}, superCookie);
-  const freeSlot = r.body.find(s => !s.username);
+  const freeSlot = r.body.find(s => s.name === 'Staleness Test Driver') || r.body.find(s => !s.username); // reuse our own seat from a previous run
   const username = 'stale-test-' + Date.now(), password = 'stale-test-pass-123';
   r = await jsonFetch(`/api/admin/companies/${company.id}/fleet/${freeSlot.slot}/driver`, { method: 'PUT', body: JSON.stringify({ name: 'Staleness Test Driver', username, password }) }, superCookie);
   r = await jsonFetch('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
@@ -40,10 +40,10 @@ async function main() {
     await new Promise(res => setTimeout(res, 5000));
     state = await waitFor(ws, m => m.type === 'state', 4000);
     const d = state.state.drivers.find(x => x.id === myDriverId);
-    console.log(`  t+${(i + 1) * 5}s: gpsTracked =`, d.gpsTracked);
-    if (!d.gpsTracked) { console.log('\nStaleness fallback fired correctly.'); ws.close(); return; }
+    console.log(`  t+${(i + 1) * 5}s: gpsTracked =`, d.gpsTracked, ' gpsStale =', !!d.gpsStale);
+    if (!d.gpsTracked && d.gpsStale) { console.log('\nStaleness handling fired correctly (flagged "location lost").'); ws.close(); await jsonFetch(`/api/admin/companies/${company.id}/fleet/${freeSlot.slot}/driver`, { method: 'DELETE' }, superCookie); return; }
   }
-  console.log('\nFAILED: gpsTracked never reverted to false after 35s.');
-  ws.close(); process.exitCode = 1;
+  console.log('\nFAILED: the driver was never flagged stale after 35s.');
+  ws.close(); await jsonFetch(`/api/admin/companies/${company.id}/fleet/${freeSlot.slot}/driver`, { method: 'DELETE' }, superCookie); process.exitCode = 1;
 }
 main().catch(err => { console.error('STALENESS TEST FAILED:', err); process.exit(1); });

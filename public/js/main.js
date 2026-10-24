@@ -38,13 +38,14 @@
     U.$('#login').style.display = 'none'; U.$('#lg-toast').innerHTML = '';
     RO.live.connect();
     if (role === 'client') { RO.client.signIn(who.phone, who.name); showDev('ivr'); } // riders land on "Call dispatch"; the booking app is one tap away
-    else if (role === 'driver') showDev('driver');
+    else if (role === 'driver') { showDev('driver'); RO.push.autoResume(); } // re-binds this phone's job alerts to this login if it already allowed them
     else bus.emit('devshow', 'ops');
     window.scrollTo(0, 0);
   }
   async function logout() {
     RO.live.disconnect();
     if (RO.driverGPS) RO.driverGPS.stop();
+    if (RO.session && RO.session.role === 'driver') await RO.push.release(); // while the session is still valid: this phone stops alerting them
     try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { }
     RO.session = null;
     delete document.body.dataset.role;
@@ -54,6 +55,7 @@
   function sessionReplaced() {
     RO.live.disconnect();
     if (RO.driverGPS) RO.driverGPS.stop();
+    RO.push.release(true); // the session is someone else's now — just drop this phone's subscription locally
     RO.session = null;
     delete document.body.dataset.role;
     if (RO.client) RO.client.signOut();

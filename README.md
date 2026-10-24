@@ -100,7 +100,9 @@ and a UPS if you can). Install Node.js LTS first.
 2. **Configure** — copy `.env.example` to `.env` and set `DATA_ENCRYPTION_KEY` (generate with the command in the file;
    keep a copy somewhere safe — losing it makes every rider phone number and backup unreadable), `INTERNAL_PORT=3000`,
    `APP_URL` (`https://<the PC's fixed IP>` for now, the public address once step 7 is done),
-   `NOTIFICATION_PROVIDER=twilio` + the `TWILIO_*` values, and optionally `BACKUP_MIRROR_DIR` (a OneDrive folder).
+   `NOTIFICATION_PROVIDER=twilio` + the `TWILIO_*` values, `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (run
+   `npm run push:keys` once and paste both — these switch on trip-request alerts on drivers' phones; see *Driver alerts and
+   location*), and optionally `BACKUP_MIRROR_DIR` (a OneDrive folder).
 3. **Create the database — once** — `npm run db:push` prints the superadmin and ops passwords. **Write them down now**;
    they're shown only this once. (Re-running is safe — existing accounts are never touched — but there's nothing
    more to print.) To change one later: `npm run user:set-password -- superadmin`.
@@ -122,7 +124,8 @@ and a UPS if you can). Install Node.js LTS first.
    `C:\Windows\System32\config\systemprofile\.cloudflared` — the service runs as LocalSystem and looks there).
    Set `APP_URL=https://dispatch.<your-domain>` in `.env` and restart the RideOps service.
 8. **Acceptance test** — office PC signs in to ops; a driver phone on mobile data signs in, goes online and shows live
-   GPS on the ops map; a rider phone signs in (real text message arrives), books, the driver accepts and the trip
+   GPS on the ops map (lock the phone: after ~30 s ops gets a "Location lost" alert, which clears when the driver reopens
+   the app); a driver with the app closed gets a trip-request notification; a rider phone signs in (real text message arrives), books, the driver accepts and the trip
    completes; calls work both ways; reboot the PC and confirm everything comes back by itself within ~2 minutes
    without anyone logging in; unplug the internet and confirm the office ops PCs still work.
 
@@ -136,8 +139,9 @@ queue needs a telephony provider — see *Not in this pass*.
 
 To reinstall: `node scripts/uninstall-service.js` first. To restore from a backup: `node scripts/restore-backup.js`
 (`--list` to see snapshots, `--file <path>` to pick one — stops the service, swaps the database, keeps a safety copy
-of what it replaced, starts the service back up). To update: `git pull`, `npm install`, restart the RideOps service
-(never `npm run db:push` again on a live install).
+of what it replaced, starts the service back up). To update: `git pull`, `npm install`, `npx prisma db push` (adds any new database tables;
+it never touches existing data — don't use `npm run db:push` for this, that also runs the first-run seed), then restart
+the RideOps service.
 
 ## Fleet roster (real drivers, not the demo names)
 
@@ -196,11 +200,36 @@ button explains Safari's *Share → Add to Home Screen*. It's `public/manifest.w
   shows up on the next load and a cached script can never talk to a newer server; the cache only lets the app shell
   open when the network is down. It never caches `/api/`, the live WebSocket, `/admin.html` or map tiles — live data
   is never served stale.
-- **Limit — drivers:** a web app can't keep reading GPS or reliably alert for a 15-second job offer once the phone is
-  locked or the app is in the background. For real shifts the driver app needs the native (App Store / Play Store)
-  wrapper with background location and push notifications; the PWA is fine for riders and for trying things out.
 - Icons are plain PNGs (192, 512, maskable 512, 180 for Apple) with the brand yellow and a taxi — replace the files
   in `public/icons/` to rebrand; nothing else references them but the manifest and `index.html`.
+
+## Driver alerts and location
+
+What the driver app does so a driver doesn't miss work or silently vanish from the map. All of it works from the
+browser/installed web app — no app store.
+
+- **Trip-request notifications (Web Push).** A new offer, a manual assignment from ops, or a cancellation reaches a
+  driver's phone even when the app is closed or the screen is locked. The driver taps **Turn on alerts** once (a banner at
+  the top of the driver app); the browser's push service (Google / Microsoft / Mozilla / Apple) delivers it. Server side:
+  `server/lib/push.js` + `server/routes/push.js`; keys via `npm run push:keys` → `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`
+  (without them alerts are simply off). Subscriptions follow the login: signing out removes the phone, another driver
+  signing in on it takes it over. An open, focused app shows the offer itself, so no banner is stacked on top of it.
+  - **iPhone/iPad:** Safari only allows push for an app **added to the Home Screen** (iOS 16.4+) — the driver app says so.
+    Set `VAPID_SUBJECT` to a real contact e-mail for iPhone drivers.
+  - Limits: a push can arrive a few seconds late, and offers expire after `offerSec` (15 s by default) — consider raising it
+    on the ops *Rules* tab. The notification stays until the driver acts on it, even if the offer has meanwhile expired.
+- **Screen stays on while online** (Screen Wake Lock): a locked phone stops reporting its location, so while a driver is
+  online and the app is open the screen is kept awake. Re-taken automatically when they come back to the app. Older
+  browsers without the feature get a note to keep the app in front.
+- **"Location lost" handling.** If a phone that was reporting its real location goes quiet for 30 s (screen locked, app
+  backgrounded, signal or permission lost) the server marks the driver *location lost* (`gpsStale`, `engine.js` `gpsLost`):
+  the car is **frozen where it was last seen** (it no longer drifts along an invented route), the driver is **skipped for new
+  offers** (and not counted in riders' "N min away"), **ops gets an alert** and a warning marker in the Drivers tab, and the
+  driver sees a red banner with a Retry button. It clears on its own the moment fixes resume, and the alert resolves itself.
+  Drivers who never had GPS at all (permission denied / desktop testing) still run in the simulated mode described above.
+- **Not possible from a web app:** reading GPS while the phone is locked or the app is in the background. A driver who locks
+  the phone will be flagged *location lost* after 30 s. Truly continuous tracking needs the native (Android/iOS) wrapper with
+  background location — Android can be handed to drivers as a plain installer file without any store.
 
 ## Not in this pass
 
