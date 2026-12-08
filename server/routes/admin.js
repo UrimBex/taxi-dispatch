@@ -64,6 +64,15 @@ const VEHICLE_TYPES = ['standard', 'comfort', 'xl', 'access'];
 // A seat that changes hands must not inherit its previous driver's live location: the old "location lost" flag would
 // keep the new driver out of dispatch until their first GPS fix (forever, if they never share location), and an old
 // fix would put their car where someone else last was. Also resolves that driver's open "location lost" alert.
+// A seat whose driver changes goes offline: only the driver themselves goes online, from the driver app — otherwise the
+// seat would be offered trips (which then time out) before anyone has even signed in. Any job the previous driver had
+// is handed back to dispatch, same as a driver going offline.
+function takeSeatOffline(world, seat, reason) {
+  if (seat.bookingId) world.E.driverCancel(seat, reason);
+  if (seat.offerBookingId) world.E.declineOffer(seat, 'declined');
+  seat.online = false; seat.status = 'available'; seat.path = [];
+}
+
 function clearSeatLocation(world, seat) {
   world.E.gpsBack(seat, true);
   seat.gpsTracked = false; seat.gpsAt = null; seat.gpsLostAt = null; delete seat.gpsLat; delete seat.gpsLng;
@@ -105,7 +114,7 @@ router.put('/companies/:id/fleet/:slot', async (req, res) => {
     create: { companyId: company.id, slot, name, vehicleType: vehicleType || null, model: model || null }
   });
   const world = await getWorld(company.id), seat = world.state.drivers[slot];
-  if (seat) { seat.name = name; if (vehicleType) seat.vehicle = vehicleType; if (model) seat.model = model; seat.online = true; world.RO.bus.emit('change'); }
+  if (seat) { seat.name = name; if (vehicleType) seat.vehicle = vehicleType; if (model) seat.model = model; world.RO.bus.emit('change'); }
   res.json({ ok: true });
 });
 
@@ -142,7 +151,7 @@ router.put('/companies/:id/fleet/:slot/driver', async (req, res) => {
     update: { name, userId },
     create: { companyId: company.id, slot, name, userId }
   });
-  if (seat) { if (seat.userId !== userId) clearSeatLocation(world, seat); seat.name = name; seat.human = true; seat.userId = userId; seat.online = true; world.RO.bus.emit('change'); }
+  if (seat) { if (seat.userId !== userId) { takeSeatOffline(world, seat, 'Driver changed'); clearSeatLocation(world, seat); } seat.name = name; seat.human = true; seat.userId = userId; world.RO.bus.emit('change'); } // a password reset for the same driver leaves them as they are
   res.status(201).json({ ok: true, slot, username: String(username).toLowerCase() });
 });
 
@@ -216,10 +225,9 @@ router.post('/companies/:id/fleet/bulk', async (req, res) => {
 
     const seat = world.state.drivers[i];
     if (seat) {
-      if (seat.bookingId || seat.offerBookingId) world.E.driverCancel(seat, 'Fleet roster replaced');
       seat.name = name; if (d.vehicleType) seat.vehicle = d.vehicleType; if (d.model) seat.model = d.model;
-      if (seat.userId !== userId) clearSeatLocation(world, seat);
-      seat.human = !!userId; seat.userId = userId; seat.online = true;
+      if (seat.userId !== userId || !userId) { takeSeatOffline(world, seat, 'Fleet roster replaced'); clearSeatLocation(world, seat); } // the same driver kept on their seat stays as they are
+      seat.human = !!userId; seat.userId = userId;
     }
     created.push({ slot: i, name, username: d.username || null });
   }
