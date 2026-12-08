@@ -75,6 +75,7 @@ async function main() {
   const opsWs = await connectWs(opsCookie);
   const clientWs = await connectWs(clientCookie);
   const driverWs = await connectWs(driverCookie);
+  await rpc(driverWs, 'setOnline', { online: true }); // a new driver starts offline; only the driver goes online (ops can't assign to an offline driver)
   const s1 = await waitFor(opsWs, m => m.type === 'state', 3000);
   console.log('ops got initial snapshot: drivers=', s1.state.drivers.length, 'bookings=', s1.state.bookings.length);
 

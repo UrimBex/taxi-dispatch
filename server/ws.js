@@ -61,7 +61,7 @@ const CLIENT_ACTIONS = {
   ivrRebook: (ctx, a) => {
     requireRate(ctx, 'createBooking', 10, 5 * 60 * 1000);
     const c = a.callId ? ownCall(ctx, a.callId) : null;
-    return ctx.E.createBooking({ pickup: a.pickup, dropoff: a.dropoff, vehicle: a.vehicle, payment: 'card', source: 'ivr', phone: ctx.phone, name: ctx.name, callId: c ? c.id : null });
+    return ctx.E.createBooking({ pickup: a.pickup, dropoff: a.dropoff, vehicle: a.vehicle, payment: 'cash', source: 'ivr', phone: ctx.phone, name: ctx.name, callId: c ? c.id : null });
   },
   // Saved places persist to the account (so they survive a restart and follow the rider to any device), not just
   // the in-memory world — kept in sync there too so this session's own UI sees the change immediately.

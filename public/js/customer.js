@@ -6,16 +6,31 @@
   const root = U.$('#cust'), st = () => RO.state, I = RO.i18n, tr = I.t;
   const me = {
     phone: null, name: '', tab: 'book', pu: { key: 'gps' }, dr: { key: '' }, pin: 'dropoff',
-    vehicle: 'standard', payment: 'card', when: 0, tags: [], bid: null, needsBidPickup: false,
-    gps: { x: 100 * U.ri(3, 8), y: 100 * U.ri(2, 6) }, map: null, shown: ''
+    vehicle: 'standard', payment: RO.PAY_ENABLED[0], when: 0, tags: [], bid: null, needsBidPickup: false,
+    gps: null, loc: 'idle', map: null, shown: '' // gps: the rider's REAL position from the phone (see locate()), null until known
   };
+  const CENTER = { x: 900, y: 400 }; // Prishtina centre — where the map opens when the rider's position isn't known
+
+  /* The rider's real location, from the phone. loc: idle | locating | ok | denied | outside | unavailable.
+     "Current location" is only offered once there is a real fix — never a guess. */
+  function locate() {
+    if (!navigator.geolocation) { me.loc = 'unavailable'; return refresh(true); }
+    me.loc = 'locating'; refresh(true);
+    navigator.geolocation.getCurrentPosition(pos => {
+      const hit = C.nearestOnRoad(pos.coords.latitude, pos.coords.longitude);
+      if (!hit || hit.distKm > 2) { me.gps = null; me.loc = 'outside'; }
+      else { me.gps = { x: hit.x, y: hit.y }; me.loc = 'ok'; }
+      syncSelects(); refresh(true);
+    }, err => { me.gps = null; me.loc = err.code === 1 ? 'denied' : 'unavailable'; syncSelects(); refresh(true); },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  }
   // Falls back to a minimal stand-in for the brief moment between signing in and the first server snapshot
   // arriving — st().customers[me.phone] only exists once that push lands.
   const cust = () => st().customers[me.phone] || { phone: me.phone, name: me.name, favorites: [], trips: [] };
   const booking = () => me.bid && E.bk(me.bid);
 
   function places() {
-    const c = cust(), out = [{ key: 'gps', group: tr('cu.here'), name: tr('cu.current'), label: C.label(me.gps), ...me.gps }];
+    const c = cust(), out = me.gps ? [{ key: 'gps', group: tr('cu.here'), name: tr('cu.current'), label: C.label(me.gps), ...me.gps }] : [];
     (c ? c.favorites : []).forEach((f, i) => out.push({ key: 'fav' + i, group: tr('cu.saved'), name: '⭐ ' + f.name, label: f.name, x: f.x, y: f.y }));
     // label stays the canonical (English) landmark name — it's what gets stored on the booking; only the shown name is translated
     C.LM.forEach(l => out.push({ key: 'lm:' + l.id, group: tr('cu.places'), name: l.icon + ' ' + I.place(l.name), label: l.name, x: l.x, y: l.y }));
@@ -43,16 +58,16 @@
       `<nav class="c-nav">${[['book', '🚕', tr('cu.ride')], ['trips', '🕒', tr('cu.trips')], ['places', '⭐', tr('cu.placesTab')]].map(([k, i, l]) => `<button class="${me.tab === k ? 'on' : ''}" data-tab="${k}"><span>${i}</span>${l}</button>`).join('')}</nav>` +
       `<div id="c-ovl"></div>`;
     me.shown = me.tab === 'book' ? (showTrack ? 'track' : 'book') : me.tab;
-    if (me.shown === 'book') syncSelects();
+    if (me.shown === 'book') { syncSelects(); if (me.loc === 'idle') setTimeout(locate, 0); } // ask for the phone's location the first time the booking screen opens
     if (me.shown === 'book' || me.shown === 'track') me.map = new MV(U.$('#c-map', root), { labels: false, zoom: false, slot: 'cust', onTap: me.shown === 'book' ? onTap : null });
     refresh(true);
   }
   function bookShell() {
     return `<div class="c-map" id="c-map"></div><div class="c-sheet">
       <div class="seg" id="c-pin"><button data-pin="pickup">${tr('cu.tapPickup')}</button><button data-pin="dropoff">${tr('cu.tapDrop')}</button></div>
-      <label>${tr('cu.pickup')}<select id="c-pu"></select></label><label>${tr('cu.dropoff')}<select id="c-do"></select></label>
+      <label>${tr('cu.pickup')}<select id="c-pu"></select></label><div id="c-loc" class="c-loc"></div><label>${tr('cu.dropoff')}<select id="c-do"></select></label>
       <div class="veh-row" id="c-veh"></div>
-      <div class="two"><label>${tr('cu.payment')}<select id="c-pay">${Object.keys(RO.PAY).map(k => `<option value="${k}" ${me.payment === k ? 'selected' : ''}>${I.pay(k)}</option>`).join('')}</select></label>
+      <div class="two"><label>${tr('cu.payment')}<select id="c-pay">${RO.PAY_ENABLED.map(k => `<option value="${k}" ${me.payment === k ? 'selected' : ''}>${I.pay(k)}</option>`).join('')}</select></label>
       <label>${tr('cu.when')}<select id="c-when">${[0, 10, 30, 60, 120].map(m => `<option value="${m}" ${me.when === m ? 'selected' : ''}>${tr('when.' + m)}</option>`).join('')}</select></label></div>
       <div class="chips" id="c-tags"></div><button class="btn primary" id="c-book" data-act="book">${tr('cu.choosedest')}</button></div>`;
   }
@@ -91,7 +106,8 @@
       me.bid = b.id; me.tags = []; return render();
     }
     if (d.act === 'cancel') { await E.cancelBooking(me.bid); return refresh(true); }
-    if (d.act === 'done') { me.bid = null; me.dr = { key: '' }; me.vehicle = 'standard'; return render(); }
+    if (d.act === 'done') { me.bid = null; me.pu = { key: 'gps' }; me.dr = { key: '' }; me.vehicle = 'standard'; render(); return locate(); } // they may have moved since the last ride
+    if (d.act === 'locate') return locate();
     if (d.rate) { const b = booking(); if (b) { await E.rateTrip(b.id, +d.rate); refresh(true); } return; }
     if (d.rebook != null) { const x = cust().trips[+d.rebook]; me.pu = { key: 'pin', pt: { ...x.pickup } }; me.dr = { key: 'pin', pt: { ...x.dropoff } }; me.vehicle = x.vehicle; me.tab = 'book'; return render(); }
     if (d.delfav != null) { const list = cust().favorites.slice(); list.splice(+d.delfav, 1); await E.saveFavorites(list); return render(); }
@@ -156,6 +172,8 @@
     if (me.shown === 'book') {
       const pu = resolve(me.pu), dr = resolve(me.dr);
       U.$$('#c-pin button', root).forEach(b => b.classList.toggle('on', b.dataset.pin === me.pin));
+      const locMsg = me.pu.key === 'gps' && me.loc !== 'ok' && me.loc !== 'idle' ? tr('cu.loc.' + me.loc) : '';
+      U.setHTML(U.$('#c-loc', root), locMsg ? `<span>${locMsg}</span>${me.loc === 'locating' ? '' : `<button class="btn sm" data-act="locate">${tr('cu.loc.retry')}</button>`}` : '');
       U.setHTML(U.$('#c-tags', root), Object.keys(RO.TAGS).map(k => `<button class="chip ${me.tags.includes(k) ? 'on' : ''}" data-tag="${k}">${I.tag(k)}</button>`).join(''));
       const t = Date.now();
       if (force || t - lastEst > 900) {
@@ -172,7 +190,7 @@
       let over = ''; st().drivers.filter(d => d.online && d.status === 'available').forEach(d => { over += MV.car(d, { s: 1.5 }); });
       if (pu) over += MV.pin(pu, { color: '#22c55e', s: 1.5 }); if (dr) over += MV.pin(dr, { color: '#ef4444', s: 1.5 });
       me.map.draw(under, over);
-      const pts = [pu, dr].filter(Boolean); if (!pts.length) pts.push(me.gps);
+      const pts = [pu, dr].filter(Boolean); if (!pts.length) pts.push(me.gps || CENTER);
       const key = JSON.stringify(pts) + me.pu.key + me.dr.key; if (me.viewKey !== key) { me.viewKey = key; me.map.fit(pts, { minW: 500, pad: 110 }); }
     }
     if (me.shown === 'track') {
@@ -207,10 +225,10 @@
   /* used by the role sign-in (main.js): the client account arrives already signed in as the rider it belongs to */
   RO.client = {
     signIn(phone, name) {
-      Object.assign(me, { phone, name: name || '', tab: 'book', pu: { key: 'gps' }, dr: { key: '' }, vehicle: 'standard', payment: 'card', when: 0, tags: [], bid: null, needsBidPickup: true });
+      Object.assign(me, { phone, name: name || '', tab: 'book', pu: { key: 'gps' }, dr: { key: '' }, vehicle: 'standard', payment: RO.PAY_ENABLED[0], when: 0, tags: [], bid: null, needsBidPickup: true, gps: null, loc: 'idle' });
       render();
     },
-    signOut() { Object.assign(me, { phone: null, name: '', bid: null, needsBidPickup: false, pu: { key: 'gps' }, dr: { key: '' } }); render(); }
+    signOut() { Object.assign(me, { phone: null, name: '', bid: null, needsBidPickup: false, pu: { key: 'gps' }, dr: { key: '' }, gps: null, loc: 'idle' }); render(); }
   };
   render();
 })(window.RO);

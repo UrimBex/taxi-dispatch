@@ -36,6 +36,10 @@
     access: { label: 'Wheelchair', icon: '♿', seats: 3, base: 2.5, perKm: .9, perMin: .15 }
   };
   RO.PAY = { card: '💳 Card •• 4242', wallet: '👛 Wallet', corp: '🏢 Corporate account', cash: '💵 Cash' };
+  // Payment methods actually offered. Cash only: there is no real card processor behind 'card'/'wallet' (and no
+  // invoicing behind 'corp'), so offering them would promise payments that never happen. engine.js createBooking
+  // enforces this on the server; add a method here only once something real handles it.
+  RO.PAY_ENABLED = ['cash'];
   RO.TAGS = { wheelchair: '♿ Wheelchair', childseat: '👶 Child seat', pets: '🐾 Pets', luggage: '🧳 Extra luggage' };
 
   const ROSTER = [

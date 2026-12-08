@@ -61,7 +61,7 @@
     const s = S(), pickup = pt(o.pickup), dropoff = pt(o.dropoff), veh = o.vehicle || 'standard', when = o.whenMin || 0;
     const b = {
       id: 'RB-' + (s.seq++), source: o.source || 'app', phone: o.phone || '', name: o.name || 'Guest', pickup, dropoff, vehicle: veh,
-      payment: o.payment || 'card', tags: (o.tags || []).slice(), note: o.note || '', status: when > 0 ? 'scheduled' : 'pending',
+      payment: RO.PAY_ENABLED.includes(o.payment) ? o.payment : RO.PAY_ENABLED[0], tags: (o.tags || []).slice(), note: o.note || '', status: when > 0 ? 'scheduled' : 'pending',
       createdSim: s.simSec, scheduledSim: when > 0 ? s.simSec + when * 60 : null, pendingSince: now(), driverId: null, offer: null,
       declinedBy: [], est: estimate(pickup, dropoff, veh), fare: null, pay: { state: 'none' }, timeline: [], alerted: false, sos: false,
       rating: null, operator: o.operator || null, callId: o.callId || null
@@ -232,8 +232,7 @@
         b.alerted = true; raise('unassigned', 'high', `${b.id} unassigned for ${s.settings.unassignedSec}s (${b.pickup.label} → ${b.dropoff.label}, ${V[b.vehicle].label})`, { bookingId: b.id });
       }
       if (b.pay.state === 'processing' && t >= b.pay.at) {
-        if (!b.pay.noFail && Math.random() < .06) { b.pay = { state: 'failed' }; raise('payment', 'med', `Payment failed for ${b.id} (${RO.PAY[b.payment]}, ${U.money(b.fare)})`, { bookingId: b.id }); }
-        else { b.pay = { state: 'paid' }; stamp(b, 'Payment captured ' + U.money(b.fare)); }
+        b.pay = { state: 'paid' }; stamp(b, 'Payment captured ' + U.money(b.fare)); // no simulated failures: nothing here pretends a real card charge failed
       }
     }
     for (const c of s.calls) if (c.state === 'queued' && t - c.tq > 150000) { c.state = 'ended'; c.abandoned = true; c.tEnd = t; log(`☎️ ${U.fmtPhone(c.phone)} abandoned the queue`, 'warn'); }

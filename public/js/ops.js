@@ -5,7 +5,7 @@
   const C = RO.City, U = RO.util, V = RO.VEH, E = RO.E, bus = RO.bus, MV = RO.MapView;
   const root = U.$('#ops'), st = () => RO.state, I = RO.i18n, tr = I.t;
   const O = { sel: null, tab: 'bookings', filter: 'active', pick: null, dkey: '', map: null };
-  const F = { callId: null, phone: '', name: '', pu: { key: '' }, dr: { key: '' }, vehicle: 'standard', payment: 'card', when: 0, tags: [], note: '' };
+  const F = { callId: null, phone: '', name: '', pu: { key: '' }, dr: { key: '' }, vehicle: 'standard', payment: RO.PAY_ENABLED[0], when: 0, tags: [], note: '' };
   const stl = k => tr('st.' + k), dst = k => tr('ds.' + k), srcName = k => tr('op.src.' + (k === 'sim' ? 'app' : k));
   const SRC = { app: '📱', sim: '📱', ivr: '☎️', ops: '🎧' };
   const pane = () => U.$('#ops-pane', root);
@@ -68,7 +68,7 @@
       <label>${tr('op.pickup')}<div class="pk"><select id="f-pu"></select><button class="btn sm" data-act="pickpu" title="${U.esc(tr('op.pickonmap'))}">📍</button></div></label>
       <label>${tr('op.dropoff')}<div class="pk"><select id="f-dr"></select><button class="btn sm" data-act="pickdr" title="${U.esc(tr('op.pickonmap'))}">📍</button></div></label>
       <div class="two3"><label>${tr('op.vehicle')}<select id="f-veh">${Object.keys(V).map(k => `<option value="${k}">${I.veh(k)}</option>`).join('')}</select></label>
-      <label>${tr('op.payment')}<select id="f-pay">${Object.keys(RO.PAY).map(k => `<option value="${k}">${I.pay(k)}</option>`).join('')}</select></label>
+      <label>${tr('op.payment')}<select id="f-pay">${RO.PAY_ENABLED.map(k => `<option value="${k}">${I.pay(k)}</option>`).join('')}</select></label>
       <label>${tr('op.when')}<select id="f-when">${[0, 10, 30, 60].map(m => `<option value="${m}">${tr('when.' + m)}</option>`).join('')}</select></label></div>
       <div class="chips" id="f-tags"></div><label>${tr('op.notes')}<input id="f-note" placeholder="${U.esc(tr('op.notesph'))}"></label>
       <div class="btns"><button class="btn primary" data-act="create">${tr('op.create')}</button><button class="btn danger" data-act="endcall" id="f-end" style="display:none">${tr('op.endcall')}</button></div><div id="f-msg" class="mut"></div></div>`;
@@ -206,7 +206,7 @@
     F.pu = { key: 'pin', pt: { x: req.pickup.x, y: req.pickup.y, label: req.pickup.label || C.label(req.pickup) } }; F.dr = { key: 'pin', pt: { x: req.dropoff.x, y: req.dropoff.y, label: req.dropoff.label || C.label(req.dropoff) } };
     F.vehicle = req.vehicle || 'standard'; F.tags = (req.tags || []).slice();
   }
-  function clearForm(keepCall) { Object.assign(F, { phone: keepCall ? F.phone : '', name: keepCall ? F.name : '', pu: { key: '' }, dr: { key: '' }, vehicle: 'standard', payment: 'card', when: 0, tags: [], note: '' }); if (!keepCall) F.callId = null; }
+  function clearForm(keepCall) { Object.assign(F, { phone: keepCall ? F.phone : '', name: keepCall ? F.name : '', pu: { key: '' }, dr: { key: '' }, vehicle: 'standard', payment: RO.PAY_ENABLED[0], when: 0, tags: [], note: '' }); if (!keepCall) F.callId = null; }
   root.addEventListener('click', async e => {
     const t = e.target.closest('button,[data-bk],[data-drv]'); if (!t) return; const d = t.dataset;
     if (d.tab) { O.tab = d.tab; renderPane(); refresh(); return; }
