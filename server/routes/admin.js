@@ -61,6 +61,14 @@ router.post('/companies', async (req, res) => {
 
 const VEHICLE_TYPES = ['standard', 'comfort', 'xl', 'access'];
 
+// A seat that changes hands must not inherit its previous driver's live location: the old "location lost" flag would
+// keep the new driver out of dispatch until their first GPS fix (forever, if they never share location), and an old
+// fix would put their car where someone else last was. Also resolves that driver's open "location lost" alert.
+function clearSeatLocation(world, seat) {
+  world.E.gpsBack(seat, true);
+  seat.gpsTracked = false; seat.gpsAt = null; seat.gpsLostAt = null; delete seat.gpsLat; delete seat.gpsLng;
+}
+
 async function requireCompany(req, res) {
   const company = await prisma.company.findUnique({ where: { id: req.params.id } });
   if (!company) res.status(404).json({ error: 'No such company.' });
@@ -134,7 +142,7 @@ router.put('/companies/:id/fleet/:slot/driver', async (req, res) => {
     update: { name, userId },
     create: { companyId: company.id, slot, name, userId }
   });
-  if (seat) { seat.name = name; seat.human = true; seat.userId = userId; seat.online = true; world.RO.bus.emit('change'); }
+  if (seat) { if (seat.userId !== userId) clearSeatLocation(world, seat); seat.name = name; seat.human = true; seat.userId = userId; seat.online = true; world.RO.bus.emit('change'); }
   res.status(201).json({ ok: true, slot, username: String(username).toLowerCase() });
 });
 
@@ -152,7 +160,7 @@ router.delete('/companies/:id/fleet/:slot/driver', async (req, res) => {
   const world = await getWorld(company.id), seat = world.state.drivers[slot];
   if (seat) {
     if (seat.bookingId || seat.offerBookingId) world.E.driverCancel(seat, 'Driver account removed');
-    seat.human = false; seat.userId = null; seat.online = false;
+    clearSeatLocation(world, seat); seat.human = false; seat.userId = null; seat.online = false;
     world.RO.bus.emit('change');
   }
   res.json({ ok: true });
@@ -210,6 +218,7 @@ router.post('/companies/:id/fleet/bulk', async (req, res) => {
     if (seat) {
       if (seat.bookingId || seat.offerBookingId) world.E.driverCancel(seat, 'Fleet roster replaced');
       seat.name = name; if (d.vehicleType) seat.vehicle = d.vehicleType; if (d.model) seat.model = d.model;
+      if (seat.userId !== userId) clearSeatLocation(world, seat);
       seat.human = !!userId; seat.userId = userId; seat.online = true;
     }
     created.push({ slot: i, name, username: d.username || null });
@@ -219,7 +228,7 @@ router.post('/companies/:id/fleet/bulk', async (req, res) => {
     const prevRow = existingRows.find(r => r.slot === i);
     if (prevRow && prevRow.userId) { await prisma.user.delete({ where: { id: prevRow.userId } }).catch(() => {}); await prisma.driverSlot.update({ where: { id: prevRow.id }, data: { userId: null } }); }
     const seat = world.state.drivers[i];
-    if (seat) { if (seat.bookingId || seat.offerBookingId) world.E.driverCancel(seat, 'Fleet roster replaced'); seat.online = false; }
+    if (seat) { if (seat.bookingId || seat.offerBookingId) world.E.driverCancel(seat, 'Fleet roster replaced'); clearSeatLocation(world, seat); seat.online = false; }
   }
   world.RO.bus.emit('change');
   res.status(201).json({ ok: true, drivers: created });
