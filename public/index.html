@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" content="#1e8e3e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Taxi Ardi">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Taxi Ardi · Automatizim i dispeçimit të taksive</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo-sm">🚕</span><div><b>Taxi Ardi</b><small data-i18n="hdr.tagline">Automatizim i dispeçimit të taksive · Prishtinë · Obiliq · Fushë Kosovë</small></div></div>
+  <div class="brand"><img class="logo-sm" src="icons/icon-192.png" alt=""><div><b>Taxi Ardi</b><small data-i18n="hdr.tagline">Automatizim i dispeçimit të taksive · Prishtinë · Obiliq · Fushë Kosovë</small></div></div>
   <div class="sim">
     <span class="clock" id="clock">08:15</span>
     <span class="lang-sw" id="lang-sw" title="Gjuha / Language"></span>
@@ -58,7 +58,7 @@
 <div id="login" class="login" style="display:none">
   <div id="lg-toast"></div>
   <div class="login-card">
-    <div class="logo">🚕</div><h2>Taxi Ardi</h2><p data-i18n="lg.sub">Hyni për të hapur hapësirën tuaj të punës</p>
+    <img class="logo" src="icons/icon-192.png" alt="" style="width:64px;height:64px;border-radius:16px;margin:0 auto"><h2>Taxi Ardi</h2><p data-i18n="lg.sub">Hyni për të hapur hapësirën tuaj të punës</p>
     <div class="lang-sw" id="lg-lang"></div>
     <div class="lg-tabs" id="lg-tabs"><button type="button" data-r="client" class="on">📱 <span data-i18n="role.client">Klient</span></button><button type="button" data-r="driver">🚗 <span data-i18n="role.driver">Shofer</span></button><button type="button" data-r="ops">🎧 <span data-i18n="role.ops">Dhoma operative</span></button><button type="button" data-r="superuser">🛡️ <span data-i18n="role.superuser">Administrator</span></button></div>
     <div id="lg-client">

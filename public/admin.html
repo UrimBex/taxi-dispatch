@@ -15,14 +15,14 @@
   form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
   form label{flex:1;min-width:140px;margin:0}
   .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
-  .msg{font-size:12.5px;min-height:1.2em}.msg.ok{color:var(--ok)}.msg.bad{color:#fca5a5}
+  .msg{font-size:12.5px;min-height:1.2em}.msg.ok{color:var(--ok)}.msg.bad{color:#dc2626}
   select{width:auto}
   textarea{background:var(--inp);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;color:inherit;font:12.5px ui-monospace,Consolas,monospace;resize:vertical}
   td.mut{color:var(--mut)}
 </style>
 </head>
 <body>
-  <div class="row"><h1>🚕 Taxi Ardi · Platform admin</h1><span><span id="who" class="mut"></span> <button class="btn sm ghost" id="logout">Sign out</button></span></div>
+  <div class="row"><h1 style="display:flex;align-items:center;gap:10px"><img src="icons/icon-192.png" alt="" width="30" height="30" style="border-radius:8px"> Taxi Ardi · Platform admin</h1><span><span id="who" class="mut"></span> <button class="btn sm ghost" id="logout">Sign out</button></span></div>
   <p class="mut">Create a company for each taxi-operator client this install serves. Each one gets its own isolated
     simulated fleet, bookings, riders and dashboard — nothing here is shared between companies.
     <a href="/" style="color:var(--info)">Back to the app →</a></p>
@@ -61,6 +61,9 @@
   <h2>Fleet roster</h2>
   <div class="card">
     <div class="row"><b>Company</b><select id="f-driver-company"></select></div>
+    <div class="row" style="margin:12px 0 4px"><b>Number of driver seats</b>
+      <span style="display:flex;gap:8px;align-items:center"><input id="f-seats" type="number" min="1" max="99" style="width:84px" autocomplete="off"><button class="btn sm primary" id="btn-seats">Update</button></span></div>
+    <div class="msg" id="msg-seats"></div>
     <table id="fleet"><thead><tr><th>Seat</th><th>Name</th><th>Vehicle</th><th>Model</th><th>Status</th><th>Login</th><th></th></tr></thead><tbody></tbody></table>
   </div>
 
@@ -106,6 +109,7 @@
     async function loadFleet(companyId) {
       lastSeats = await api(`/api/admin/companies/${companyId}/fleet`);
       editingSlot = null;
+      $('#f-seats').value = lastSeats.length;
       renderFleet();
     }
     function renderFleet() {
@@ -217,6 +221,15 @@
         return d;
       });
     }
+    $('#btn-seats').addEventListener('click', async () => {
+      const companyId = $('#f-driver-company').value, size = Number($('#f-seats').value);
+      if (!companyId) return;
+      if (!Number.isInteger(size) || size < 1 || size > 99) return flash('#msg-seats', 'Enter a number from 1 to 99.', false);
+      if (size === lastSeats.length) return flash('#msg-seats', `Already ${size} seats.`, true);
+      if (size < lastSeats.length && !confirm(`Remove seats ${size + 1}–${lastSeats.length}? Only empty seats can be removed.`)) return;
+      try { await api(`/api/admin/companies/${companyId}/fleet-size`, { method: 'PUT', body: JSON.stringify({ size }) }); await loadFleet(companyId); flash('#msg-seats', `Now ${size} driver seats.`, true); }
+      catch (err) { flash('#msg-seats', err.message, false); }
+    });
     $('#btn-replace-roster').addEventListener('click', async () => {
       const companyId = $('#f-driver-company').value;
       if (!companyId) return flash('#msg-roster', 'Create or pick a company first.', false);

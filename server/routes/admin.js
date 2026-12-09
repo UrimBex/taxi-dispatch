@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 const { prisma } = require('../lib/db');
 const { getWorld } = require('../world');
 
-const router = express.Router();
+const router = require('../lib/asyncRoutes').wrapRouter(express.Router()); // errors from async handlers reach the error middleware instead of crashing the server
 
 function requireSuperuser(req, res, next) {
   if (!req.user || req.user.role !== 'SUPERUSER') return res.status(403).json({ error: 'Superuser only.' });
@@ -173,6 +173,26 @@ router.delete('/companies/:id/fleet/:slot/driver', async (req, res) => {
     world.RO.bus.emit('change');
   }
   res.json({ ok: true });
+});
+
+// Sets how many driver seats the company has (1-99). Growing just adds empty seats. Shrinking removes the highest-
+// numbered seats, so it is refused while any of them still has a login, is online, or has a job — nothing is ever
+// deleted from under a driver; remove the login / take the seat out of use first.
+router.put('/companies/:id/fleet-size', async (req, res) => {
+  const company = await requireCompany(req, res); if (!company) return;
+  const size = Number(req.body && req.body.size);
+  if (!Number.isInteger(size) || size < 1 || size > 99) return res.status(400).json({ error: 'Choose a number of seats between 1 and 99.' });
+  const world = await getWorld(company.id);
+  if (size < world.state.drivers.length) {
+    const rows = await prisma.driverSlot.findMany({ where: { companyId: company.id, slot: { gte: size } } });
+    const blocked = world.state.drivers.slice(size).filter((d, k) => d.userId || d.online || d.bookingId || d.offerBookingId || rows.some(r => r.slot === size + k && r.userId)).map(d => d.id);
+    if (blocked.length) return res.status(409).json({ error: `Seats ${blocked.join(', ')} are still in use (login, online or on a job). Remove the login or take the driver offline first.` });
+    await prisma.driverSlot.deleteMany({ where: { companyId: company.id, slot: { gte: size } } });
+  }
+  await prisma.company.update({ where: { id: company.id }, data: { fleetSize: size } });
+  world.RO.fleetSize = size; world.company.fleetSize = size;
+  world.E.resizeFleet(size);
+  res.json({ ok: true, size });
 });
 
 // The wholesale swap: replaces seats 0..N-1 with the given list (each new driver overwrites — and deletes the

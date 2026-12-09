@@ -6,7 +6,7 @@ const express = require('express');
 const { prisma } = require('../lib/db');
 const push = require('../lib/push');
 
-const router = express.Router();
+const router = require('../lib/asyncRoutes').wrapRouter(express.Router()); // errors from async handlers reach the error middleware instead of crashing the server
 const MAX_DEVICES_PER_USER = 5;
 
 const needDriver = (req, res, next) => (req.user && req.user.role === 'DRIVER' ? next() : res.status(401).json({ error: 'Not signed in.' }));

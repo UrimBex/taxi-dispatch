@@ -160,6 +160,17 @@ A seat's name/vehicle is a `DriverSlot` row (`prisma/schema.prisma`) applied on 
 company-world startup **and after every reset** — `server/world.js`'s `loadAccounts()` re-applies it every time,
 since a reset regenerates the roster from scratch first.
 
+**Number of drivers.** The roster screen has a *Number of driver seats* box (1–99): type the number and press *Update*.
+Growing adds empty seats; shrinking removes the highest-numbered seats and is refused while any of them still has a
+login, is online or is on a job (it says which) — remove the login first. A company *Reset* keeps the same number of seats.
+
+## Look and colours
+
+Green (`--acc`, `#1e8e3e`) on white and light grey. Every colour is a CSS variable at the top of `public/css/style.css`
+(`--acc`, `--acc-d`, `--acc-l`, `--bg`, `--panel`, `--text`, `--mut`, `--line`); change them there to re-brand. The
+icons in `public/icons/` and the `theme_color` in `public/manifest.webmanifest` / `public/index.html` follow the same
+green. The call-debug overlay is off by default; add `?rtcdebug` to the address to show it.
+
 ## Real GPS tracking
 
 Signing into the driver app and going online also asks the browser for the device's real location

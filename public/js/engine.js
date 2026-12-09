@@ -246,8 +246,16 @@
     s._acc = (s._acc || 0) + dt; if (s._acc >= 1) { s._acc = 0; slowStep(); }
     bus.emit('tick');
   }
+  /* Grows or shrinks the fleet to n seats (admin console). The caller guarantees the seats being removed are idle: no
+     login, offline, no job — server/routes/admin.js checks that before calling this. */
+  function resizeFleet(n) {
+    const d = S().drivers;
+    while (d.length < n) d.push(RO.makeDriver(d.length));
+    if (d.length > n) d.length = n;
+    bus.emit('change');
+  }
   function addJam() { const z = C.addJam(); log(`🚧 Major incident: heavy congestion building near ${C.label({ x: z.zx * 200 + 100, y: z.zy * 200 + 100 })}`, 'warn'); }
   function reset() { RO.state = RO.newState(); bus.emit('reset'); bus.emit('change'); log('Dispatch state reset'); }
 
-  RO.E = { S, drv, bk, log, sms, raise, candidates, canServe, estimate, driverEta, assignable, createBooking, acceptOffer, declineOffer, arrived, startTrip, completeTrip, retryPayment, cancelBooking, driverCancel, assign, dispatchNow, sos, ackAlert, gpsLost, gpsBack, newCall, queueCall, answerCall, endCall, voipStart, voipAnswer, voipEnd, tick, addJam, reset };
+  RO.E = { S, drv, bk, log, sms, raise, candidates, canServe, estimate, driverEta, assignable, createBooking, acceptOffer, declineOffer, arrived, startTrip, completeTrip, retryPayment, cancelBooking, driverCancel, assign, dispatchNow, sos, ackAlert, gpsLost, gpsBack, newCall, queueCall, answerCall, endCall, voipStart, voipAnswer, voipEnd, tick, addJam, resizeFleet, reset };
 })(window.RO);

@@ -71,6 +71,18 @@
   const CK = 'ro.customers.v2', SK = 'ro.settings'; // v2: rider places were re-based onto the real Prishtina map
   RO.save = () => { try { localStorage.setItem(CK, JSON.stringify(RO.state.customers)); localStorage.setItem(SK, JSON.stringify(RO.state.settings)); } catch (e) { } };
 
+  /* One fleet seat. The first ROSTER.length seats carry the built-in demo names; any seats beyond that are generic
+     placeholders. Neither is a real driver — a seat only becomes one when the admin console names/binds it. */
+  RO.makeDriver = function (i) {
+    const [name, vehicle, model] = ROSTER[i] || ['Driver ' + (i + 1), 'standard', 'Car'];
+    const id = 'D' + U.pad(i + 1), pos = id === RO.HUMAN_DRIVER ? { x: 500, y: 400 } : C.randomNode();
+    return {
+      id, name, vehicle, model, plate: `0${U.ri(1, 9)}-${U.ri(100, 999)}-${String.fromCharCode(65 + U.ri(0, 25), 65 + U.ri(0, 25))}`,
+      rating: +(4.3 + Math.random() * .69).toFixed(2), pos, path: [], heading: 0, status: 'available', online: false,
+      human: id === RO.HUMAN_DRIVER, bookingId: null, offerBookingId: null, atTarget: false,
+      earnings: 0, trips: U.ri(0, 4), speedMul: U.rnd(.9, 1.1)
+    };
+  };
   RO.newState = function () {
     const keep = RO.state;
     const s = {
@@ -80,15 +92,8 @@
       settings: keep ? keep.settings : Object.assign({}, DEFAULT_SETTINGS, load(SK, {})),
       stats: { done: 0, revenue: 0, waitSum: 0, waitN: 0 }
     };
-    ROSTER.forEach(([name, vehicle, model], i) => {
-      const id = 'D' + U.pad(i + 1), pos = id === RO.HUMAN_DRIVER ? { x: 500, y: 400 } : C.randomNode();
-      s.drivers.push({
-        id, name, vehicle, model, plate: `0${U.ri(1, 9)}-${U.ri(100, 999)}-${String.fromCharCode(65 + U.ri(0, 25), 65 + U.ri(0, 25))}`,
-        rating: +(4.3 + Math.random() * .69).toFixed(2), pos, path: [], heading: 0, status: 'available', online: false,
-        human: id === RO.HUMAN_DRIVER, bookingId: null, offerBookingId: null, atTarget: false,
-        earnings: 0, trips: U.ri(0, 4), speedMul: U.rnd(.9, 1.1)
-      });
-    });
+    const size = RO.fleetSize || ROSTER.length; // the server sets RO.fleetSize from the company's seat count (admin console)
+    for (let i = 0; i < size; i++) s.drivers.push(RO.makeDriver(i));
     C.updateTraffic(s.simSec, 100);
     return s;
   };

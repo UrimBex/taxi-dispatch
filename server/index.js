@@ -60,6 +60,15 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/push', pushRoutes);
 
+// Last line of defence for the API: a failing request answers with an error and the server keeps running.
+// (A duplicate username from a double-tapped button is the common case — the database's unique rule is the real guard.)
+app.use('/api', (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err && err.code === 'P2002') return res.status(409).json({ error: 'That username is already taken.' });
+  console.error('[api] request failed:', req.method, req.originalUrl, err && err.stack || err);
+  res.status(500).json({ error: 'Something went wrong. Please try again.' });
+});
+
 // The dispatch mobile numbers riders can dial (DISPATCH_PHONES in .env, comma-separated). Public on purpose —
 // they're printed on the "Call dispatch" screen — and each is sanity-checked so a typo in .env can't turn into a
 // malformed tel: link (invalid entries are dropped, at most 5 shown).
@@ -132,5 +141,7 @@ async function main() {
 }
 main().catch(err => { console.error('Failed to start:', err); process.exit(1); });
 
+// Belt and braces: whatever else slips through, one failed background task must not take every user offline.
+process.on('unhandledRejection', err => console.error('[process] unhandled rejection (server kept running):', err && err.stack || err));
 process.on('SIGTERM', () => { server.close(() => process.exit(0)); });
 process.on('SIGINT', () => { server.close(() => process.exit(0)); });

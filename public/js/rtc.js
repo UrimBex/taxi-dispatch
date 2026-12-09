@@ -39,14 +39,11 @@
     document.body.appendChild(debugBox);
     return debugBox;
   }
-  // Diagnostic clutter, not something an actual rider should ever see — only shown for staff (driver/ops), who
-  // might still need it while this is new. RO.session isn't set yet on the very first page load until sign-in
-  // completes, so "not client" rather than "is staff" — errs toward showing it before that's known, never toward
-  // leaking it to a signed-in rider.
-  function renderDebugBox() {
-    if (RO.session && RO.session.role === 'client') { if (debugBox) { debugBox.remove(); debugBox = null; } return; }
-    ensureDebugBox().textContent = events.slice(-12).join('\n');
-  }
+  // Diagnostic overlay: OFF for everyone by default (it covered the top of the driver app). The trail is still recorded —
+  // read it with RO.RTC.log() — and the on-screen box is shown only on request: open the app with ?rtcdebug in the
+  // address, or set localStorage 'ro.rtcdebug' to '1'.
+  const showDebug = (() => { try { return localStorage.getItem('ro.rtcdebug') === '1' || /[?&]rtcdebug/.test(location.search); } catch (e) { return false; } })();
+  function renderDebugBox() { if (showDebug) ensureDebugBox().textContent = events.slice(-12).join('\n'); }
   function log(...args) {
     const line = `[rtc ${new Date().toISOString().slice(11, 23)}] ` + args.map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ');
     events.push(line); if (events.length > 100) events.shift();

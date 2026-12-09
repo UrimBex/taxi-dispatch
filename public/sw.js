@@ -3,7 +3,7 @@
 // cached script talking to a newer server), and the cache is only a fallback for the app's own static files.
 // Never touched: the API, the live WebSocket, the admin console (sign-in gated), and anything cross-origin (map tiles).
 'use strict';
-const CACHE = 'taxi-ardi-shell-v1';
+const CACHE = 'taxi-ardi-shell-v2'; // bumped with the green redesign so installed apps drop the old cached look
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.add('/')).catch(() => { }).then(() => self.skipWaiting()));

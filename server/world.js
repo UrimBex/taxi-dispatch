@@ -58,6 +58,7 @@ class World {
     // bindDriverSlots) — every seat starts on autopilot, same as an
     // ordinary reset.
     this.RO.HUMAN_DRIVER = '';
+    this.RO.fleetSize = company.fleetSize || 14; // seats in this company's fleet — newState() (also after a reset) builds this many
     this.RO.state = this.RO.newState();
     this.state = this.RO.state;
     this.E = this.RO.E;

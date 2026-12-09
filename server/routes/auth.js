@@ -19,7 +19,7 @@ const { serializeCookie } = require('../lib/cookies');
 const sms = require('../lib/sms');
 const actionRateLimit = require('../lib/actionRateLimit');
 
-const router = express.Router();
+const router = require('../lib/asyncRoutes').wrapRouter(express.Router()); // errors from async handlers reach the error middleware instead of crashing the server
 
 // In-memory, short-lived — a verification code is only ever useful for a
 // couple of minutes and there is no reason to survive a restart.
